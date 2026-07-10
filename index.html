@@ -49,6 +49,17 @@
     .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
     footer { margin-top: 18px; font-size: 12px; color: #64748b; }
     a { color: #7dd3fc; }
+
+    /* 手机端按钮优化：满宽、字号适中、减少折行 */
+    @media (max-width: 520px) {
+      body { padding: 14px; }
+      .card { padding: 22px 16px; border-radius: 16px; }
+      .sub { font-size: 12px; margin-bottom: 14px; }
+      .ip { font-size: 16px; padding: 12px 14px; }
+      button { width: 100%; padding: 13px 0; font-size: 15px; margin-top: 8px; }
+      #status { font-size: 13px; margin-top: 12px; }
+      footer { font-size: 11px; margin-top: 14px; }
+    }
   </style>
 </head>
 <body>
@@ -59,13 +70,13 @@
     <div class="row">
       <div class="label">本机 IPv6（WebRTC 采集）</div>
       <div id="localIp" class="ip muted">检测中…</div>
-      <button id="copyLocalBtn" class="copy-btn hidden">复制本机地址 [ ]</button>
+      <button id="copyLocalBtn" class="copy-btn hidden">复制本机地址</button>
     </div>
 
     <div class="row">
       <div class="label">公网 IPv6（外部接口）</div>
       <div id="publicIp" class="ip public muted">—</div>
-      <button id="copyPublicBtn" class="copy-btn alt hidden">复制公网地址 [ ]</button>
+      <button id="copyPublicBtn" class="copy-btn alt hidden">复制公网地址</button>
     </div>
 
     <div id="status"></div>
@@ -194,7 +205,7 @@
           PUBLIC_IP = j.ip;
           publicEl.textContent = j.ip;
           publicEl.classList.remove("muted");
-          copyPublicBtn.textContent = `复制公网地址 ${wrap(j.ip)}`;
+          copyPublicBtn.textContent = "复制公网地址";
           copyPublicBtn.classList.remove("hidden");
         } else {
           publicEl.textContent = "（当前网络无公网 IPv6）";
@@ -218,7 +229,7 @@
         LOCAL_IP = ip;
         localEl.textContent = ip;
         localEl.classList.remove("muted");
-        copyLocalBtn.textContent = `复制本机地址 ${wrap(ip)}`;
+        copyLocalBtn.textContent = "复制本机地址";
         copyLocalBtn.classList.remove("hidden");
         // 先尝试自动复制（带 [] 格式）
         if (await copyText(wrap(ip))) {
