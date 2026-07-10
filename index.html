@@ -169,8 +169,12 @@
     let LOCAL_IP = null;
     let PUBLIC_IP = null;
 
-    // 复制格式：用 [] 包裹，符合 URL / RDP / SSH 的 IPv6 写法
-    const wrap = (ip) => `[${ip}]`;
+    // 复制格式：用 [] 包裹（符合 URL / RDP / SSH 的 IPv6 写法）
+    // 先剥离任何已有的 []，保证无论输入如何都只包一层，杜绝 [[...]]
+    const wrap = (ip) => {
+      const s = String(ip || "").trim().replace(/^\[+|]+$/g, "");
+      return `[${s}]`;
+    };
 
     function setStatus(msg, cls = "") {
       statusEl.textContent = msg;
