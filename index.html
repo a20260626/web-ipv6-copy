@@ -1,0 +1,235 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>本机 IPv6 获取 · 自动复制</title>
+  <style>
+    :root { color-scheme: dark; }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center;
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif;
+      background: radial-gradient(1200px 600px at 50% -10%, #1e3a8a33, transparent), #0f172a;
+      color: #e2e8f0; padding: 20px;
+    }
+    .card {
+      width: min(680px, 92vw); background: #1e293b; border: 1px solid #334155;
+      border-radius: 18px; padding: 28px 30px; box-shadow: 0 20px 60px #0008; text-align: center;
+    }
+    h1 { font-size: clamp(18px, 4.4vw, 24px); margin: 0 0 4px; }
+    .sub { color: #94a3b8; font-size: 13px; margin-bottom: 18px; }
+    .row { margin: 14px 0; }
+    .label { font-size: 12px; color: #94a3b8; letter-spacing: .04em; text-transform: uppercase; }
+    .ip {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: clamp(15px, 4.2vw, 24px); color: #7dd3fc; word-break: break-all;
+      background: #0f172a; border: 1px solid #334155; border-radius: 12px; padding: 14px 16px; margin-top: 6px;
+      min-height: 1.4em; display: flex; align-items: center; justify-content: center;
+    }
+    .ip.muted { color: #64748b; }
+    .public { color: #fbbf24; }
+    button {
+      font-size: 16px; padding: 11px 26px; border: 0; border-radius: 12px;
+      background: #38bdf8; color: #0f172a; font-weight: 600; cursor: pointer; margin-top: 10px;
+      transition: transform .08s ease, background .15s ease;
+    }
+    button.alt { background: #fbbf24; }
+    button:active { transform: scale(.97); }
+    button.hidden { display: none; }
+    #status { margin-top: 14px; font-size: 14px; min-height: 1.2em; }
+    #status.ok { color: #4ade80; }
+    #status.warn { color: #fbbf24; }
+    #status.err { color: #f87171; }
+    .toast {
+      position: fixed; left: 50%; bottom: 32px; transform: translateX(-50%) translateY(20px);
+      background: #22c55e; color: #06240f; padding: 10px 20px; border-radius: 999px;
+      font-weight: 600; opacity: 0; transition: opacity .25s, transform .25s; pointer-events: none;
+    }
+    .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+    footer { margin-top: 18px; font-size: 12px; color: #64748b; }
+    a { color: #7dd3fc; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>本机 IPv6 地址</h1>
+    <div class="sub">访问即自动检测并复制到剪贴板 · 适配电脑与手机</div>
+
+    <div class="row">
+      <div class="label">本机 IPv6（WebRTC 采集）</div>
+      <div id="localIp" class="ip muted">检测中…</div>
+      <button id="copyLocalBtn" class="copy-btn hidden">复制本机地址 [ ]</button>
+    </div>
+
+    <div class="row">
+      <div class="label">公网 IPv6（外部接口）</div>
+      <div id="publicIp" class="ip public muted">—</div>
+      <button id="copyPublicBtn" class="copy-btn alt hidden">复制公网地址 [ ]</button>
+    </div>
+
+    <div id="status"></div>
+
+    <footer>IPv6 来自浏览器本地探测，不会上传到任何服务器。</footer>
+  </div>
+
+  <div id="toast" class="toast">已复制到剪贴板 ✅</div>
+
+  <script>
+    "use strict";
+
+    // 四大运营商全局单播前缀（与桌面版 DDNS 一致）
+    const CARRIER = ["240e:", "2408:", "2409:", "240a:"];
+    const isGlobal = (ip) =>
+      !!ip && ip.includes(":") && !/^(fe80|::1|fd|fc)/i.test(ip);
+
+    // 优先四大运营商前缀，否则取任一全局单播地址
+    function pickBest(list) {
+      const g = list.filter(isGlobal);
+      if (!g.length) return null;
+      return g.find((ip) => CARRIER.some((p) => ip.toLowerCase().startsWith(p))) || g[0];
+    }
+
+    // 用 WebRTC 收集本机 host 候选里的 IPv6
+    function getLocalIPv6(timeout = 1500) {
+      return new Promise((resolve) => {
+        const found = new Set();
+        let pc;
+        const finish = () => {
+          clearTimeout(timer);
+          try { pc && pc.close(); } catch (_) {}
+          resolve([...found]);
+        };
+        try {
+          pc = new RTCPeerConnection({ iceServers: [] });
+          pc.createDataChannel("");
+          pc.onicecandidate = (e) => {
+            if (!e.candidate) return finish();
+            const c = e.candidate;
+            let addr = c.address;
+            if (!addr && c.candidate) {
+              // Safari 兜底：从 candidate 字符串抠第 5 个字段
+              const parts = c.candidate.split(" ");
+              addr = parts[4] || null;
+            }
+            if (addr && isGlobal(addr)) found.add(addr);
+          };
+          pc.createOffer()
+            .then((o) => pc.setLocalDescription(o))
+            .catch(finish);
+        } catch (_) {
+          return finish();
+        }
+        const timer = setTimeout(finish, timeout);
+      });
+    }
+
+    // 复制：优先 Clipboard API，失败回退 execCommand
+    async function copyText(text) {
+      try {
+        if (navigator.clipboard && window.isSecureContext) {
+          await navigator.clipboard.writeText(text);
+          return true;
+        }
+      } catch (_) {}
+      try {
+        const ta = document.createElement("textarea");
+        ta.value = text;
+        ta.style.position = "fixed";
+        ta.style.opacity = "0";
+        document.body.appendChild(ta);
+        ta.select();
+        const ok = document.execCommand("copy");
+        document.body.removeChild(ta);
+        return ok;
+      } catch (_) {
+        return false;
+      }
+    }
+
+    const $ = (id) => document.getElementById(id);
+    const localEl = $("localIp");
+    const publicEl = $("publicIp");
+    const copyLocalBtn = $("copyLocalBtn");
+    const copyPublicBtn = $("copyPublicBtn");
+    const statusEl = $("status");
+    const toast = $("toast");
+
+    let LOCAL_IP = null;
+    let PUBLIC_IP = null;
+
+    // 复制格式：用 [] 包裹，符合 URL / RDP / SSH 的 IPv6 写法
+    const wrap = (ip) => `[${ip}]`;
+
+    function setStatus(msg, cls = "") {
+      statusEl.textContent = msg;
+      statusEl.className = cls;
+    }
+    function showToast(text = "已复制到剪贴板 ✅") {
+      toast.textContent = text;
+      toast.classList.add("show");
+      setTimeout(() => toast.classList.remove("show"), 1800);
+    }
+
+    // 通用复制处理：复制 [ip]，并更新按钮文案与状态
+    function bindCopy(btn, getIp, label) {
+      btn.addEventListener("click", async () => {
+        const ip = getIp();
+        if (!ip) return;
+        if (await copyText(wrap(ip))) {
+          showToast(`已复制${label}地址 ${wrap(ip)}`);
+          setStatus(`✅ 已复制${label}地址：${wrap(ip)}`, "ok");
+        } else {
+          setStatus("复制失败，请手动长按选择地址", "err");
+        }
+      });
+    }
+
+    // 公网 IPv6（需客户端支持 IPv6 出站）
+    async function loadPublic() {
+      try {
+        const r = await fetch("https://api64.ipify.org?format=json", { cache: "no-store" });
+        const j = await r.json();
+        if (j && j.ip && j.ip.includes(":")) {
+          PUBLIC_IP = j.ip;
+          publicEl.textContent = j.ip;
+          publicEl.classList.remove("muted");
+          copyPublicBtn.textContent = `复制公网地址 ${wrap(j.ip)}`;
+          copyPublicBtn.classList.remove("hidden");
+        } else {
+          publicEl.textContent = "（当前网络无公网 IPv6）";
+        }
+      } catch (_) {
+        publicEl.textContent = "（兜底接口不可用）";
+      }
+    }
+
+    // 绑定两个复制按钮（复制内容统一带 []）
+    bindCopy(copyLocalBtn, () => LOCAL_IP, "本机");
+    bindCopy(copyPublicBtn, () => PUBLIC_IP, "公网");
+
+    (async () => {
+      const ip = pickBest(await getLocalIPv6());
+      if (!ip) {
+        localEl.textContent = "未检测到本机 IPv6";
+        localEl.classList.remove("muted");
+        setStatus("请改用下方公网地址，或检查网络/浏览器权限", "warn");
+      } else {
+        LOCAL_IP = ip;
+        localEl.textContent = ip;
+        localEl.classList.remove("muted");
+        copyLocalBtn.textContent = `复制本机地址 ${wrap(ip)}`;
+        copyLocalBtn.classList.remove("hidden");
+        // 先尝试自动复制（带 [] 格式）
+        if (await copyText(wrap(ip))) {
+          showToast(`已自动复制 ${wrap(ip)}`);
+          setStatus(`✅ 已自动复制本机地址：${wrap(ip)}`, "ok");
+        } else {
+          setStatus("点击下方按钮即可复制", "warn");
+        }
+      }
+      loadPublic();
+    })();
+  </script>
+</body>
+</html>
